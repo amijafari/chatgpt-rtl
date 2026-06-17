@@ -33,3 +33,32 @@
   opacity: 1 !important;
   background: rgba(127, 127, 127, 0.25);
 }
+
+/* Claude indents paragraphs with physical padding (pl-2 pr-8), which doesn't
+   mirror when we set dir="rtl". Swap the two sides for RTL messages so the
+   indent ends up on the correct (right) side. Scoped to Claude's containers so
+   ChatGPT paragraphs are untouched. */
+.font-claude-response[data-rtl-toggle="rtl"] p,
+.font-claude-message[data-rtl-toggle="rtl"] p {
+  padding-left: calc(var(--spacing) * 8) !important;
+  padding-right: calc(var(--spacing) * 2) !important;
+}
+
+/* Vazirmatn for Persian/Arabic-dominant responses (optional setting).
+   Target every descendant too — Claude sets font-family on inner elements
+   (paragraphs, list items, …), so a container-only rule wouldn't win. */
+.rtl-vazir-font,
+.rtl-vazir-font * {
+  font-family: "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif !important;
+}
+
+/* Keep code in a monospace face even inside a Vazirmatn message. These rules
+   are more specific than `.rtl-vazir-font *`, so they win for code subtrees. */
+.rtl-vazir-font pre,
+.rtl-vazir-font pre *,
+.rtl-vazir-font code,
+.rtl-vazir-font code *,
+.rtl-vazir-font kbd,
+.rtl-vazir-font samp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}

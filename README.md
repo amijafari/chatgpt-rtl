@@ -30,6 +30,19 @@ ones the site's `dir="auto"` would have left as LTR.
 - Turning Auto RTL off restores the native `dir="auto"` behaviour on messages it
   had changed (your manual choices are kept).
 
+## Persian font (Vazirmatn)
+
+The popup also has a **Persian font (Vazirmatn)** toggle. While enabled, any
+response detected as Persian/Arabic-dominant is rendered in
+[Vazirmatn](https://fonts.google.com/specimen/Vazirmatn), loaded on demand from
+Google Fonts. Code blocks keep their monospace font. This works independently of
+Auto RTL — you can use either or both.
+
+> **Note:** the font is pulled from `fonts.googleapis.com`. If ChatGPT/Claude's
+> Content-Security-Policy blocks that origin, the text quietly falls back to the
+> system font. In that case the fix is to bundle the Vazirmatn `woff2` files with
+> the extension and reference them via `@font-face` instead.
+
 ## How it works
 
 - `content.js` watches the page (including streamed/new messages) and adds a

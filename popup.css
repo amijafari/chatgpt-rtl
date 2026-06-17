@@ -43,6 +43,12 @@ body {
   cursor: pointer;
 }
 
+.row + .row {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(127, 127, 127, 0.2);
+}
+
 .row-text {
   display: flex;
   flex-direction: column;

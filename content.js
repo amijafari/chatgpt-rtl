@@ -11,6 +11,12 @@
   const AUTO_ATTR = "data-rtl-auto"; // "1" if our auto mode set the direction
 
   let autoEnabled = false;
+  let vazirEnabled = false;
+  let fontLinkAdded = false;
+
+  const VAZIR_CLASS = "rtl-vazir-font";
+  const FONT_HREF =
+    "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap";
 
   // Strong RTL characters (Arabic + Persian live in the same blocks).
   const RTL_RE = /[֐-׿؀-ۿ܀-ݏݐ-ݿࢠ-ࣿיִ-﷿ﹰ-﻿]/g;
@@ -126,6 +132,7 @@
     messageEl.removeAttribute(STATE_ATTR);
     messageEl.removeAttribute(AUTO_ATTR);
     updateButtonLabel(messageEl, currentDirection(messageEl));
+    applyFont(messageEl); // direction reverted — re-sync the Persian font
   }
 
   function currentDirection(messageEl) {
@@ -150,9 +157,40 @@
     applyDirection(messageEl, dir, false);
   }
 
+  // Load Vazirmatn from Google Fonts once, on first use.
+  function ensureFontLink() {
+    if (fontLinkAdded) return;
+    fontLinkAdded = true;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = FONT_HREF;
+    link.setAttribute("data-rtl-vazir", "1");
+    (document.head || document.documentElement).appendChild(link);
+  }
+
+  // Apply (or remove) the Vazirmatn font on a message based on its effective
+  // direction: any message shown RTL (auto-detected Persian, manually flipped,
+  // or native dir="auto") gets the font; LTR messages keep the default font.
+  function applyFont(messageEl) {
+    const content = getContentEl(messageEl);
+    const rtl = currentDirection(messageEl) === "rtl";
+    if (vazirEnabled && rtl) {
+      ensureFontLink();
+      content.classList.add(VAZIR_CLASS);
+    } else {
+      content.classList.remove(VAZIR_CLASS);
+    }
+  }
+
+  // Per-message upkeep: direction (auto mode) + Persian font.
+  function refresh(messageEl) {
+    autoApply(messageEl);
+    applyFont(messageEl);
+  }
+
   function addButton(messageEl) {
     if (messageEl.querySelector("." + BTN_CLASS)) {
-      autoApply(messageEl);
+      refresh(messageEl);
       return;
     }
 
@@ -166,11 +204,12 @@
       e.stopPropagation();
       const next = currentDirection(messageEl) === "rtl" ? "ltr" : "rtl";
       applyDirection(messageEl, next, true);
+      applyFont(messageEl); // keep the Persian font in sync with the new direction
     });
 
     messageEl.appendChild(btn);
     updateButtonLabel(messageEl, currentDirection(messageEl));
-    autoApply(messageEl);
+    refresh(messageEl);
   }
 
   function assistantMessages(root) {
@@ -185,7 +224,7 @@
     assistantMessages(root).forEach(addButton);
   }
 
-  // React to the popup toggle in real time.
+  // React to the popup toggles in real time.
   function setAuto(enabled) {
     autoEnabled = !!enabled;
     const all = assistantMessages(document.body);
@@ -193,9 +232,20 @@
     else all.forEach(clearAutoDirection);
   }
 
-  chrome.storage.sync.get({ autoRtl: false }, (cfg) => setAuto(cfg.autoRtl));
+  function setVazir(enabled) {
+    vazirEnabled = !!enabled;
+    if (vazirEnabled) ensureFontLink();
+    assistantMessages(document.body).forEach(applyFont);
+  }
+
+  chrome.storage.sync.get({ autoRtl: false, vazirFont: false }, (cfg) => {
+    setAuto(cfg.autoRtl);
+    setVazir(cfg.vazirFont);
+  });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "sync" && changes.autoRtl) setAuto(changes.autoRtl.newValue);
+    if (area !== "sync") return;
+    if (changes.autoRtl) setAuto(changes.autoRtl.newValue);
+    if (changes.vazirFont) setVazir(changes.vazirFont.newValue);
   });
 
   // Initial pass.
@@ -208,7 +258,7 @@
         const host = m.target.parentElement
           ? m.target.parentElement.closest(MSG_SEL)
           : null;
-        if (host) autoApply(host);
+        if (host) refresh(host);
         continue;
       }
       for (const node of m.addedNodes) {
@@ -219,7 +269,7 @@
           // Content inserted into an existing message (e.g. a code block that
           // rendered after our first pass) — re-evaluate that message.
           const host = node.closest(MSG_SEL);
-          if (host) autoApply(host);
+          if (host) refresh(host);
         }
       }
     }

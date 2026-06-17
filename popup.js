@@ -1,11 +1,17 @@
-// Popup: read/write the "Auto RTL" setting.
+// Popup: read/write the extension settings.
 
-const checkbox = document.getElementById("autoRtl");
+const autoRtl = document.getElementById("autoRtl");
+const vazirFont = document.getElementById("vazirFont");
 
-chrome.storage.sync.get({ autoRtl: false }, (cfg) => {
-  checkbox.checked = !!cfg.autoRtl;
+chrome.storage.sync.get({ autoRtl: false, vazirFont: false }, (cfg) => {
+  autoRtl.checked = !!cfg.autoRtl;
+  vazirFont.checked = !!cfg.vazirFont;
 });
 
-checkbox.addEventListener("change", () => {
-  chrome.storage.sync.set({ autoRtl: checkbox.checked });
+autoRtl.addEventListener("change", () => {
+  chrome.storage.sync.set({ autoRtl: autoRtl.checked });
+});
+
+vazirFont.addEventListener("change", () => {
+  chrome.storage.sync.set({ vazirFont: vazirFont.checked });
 });
