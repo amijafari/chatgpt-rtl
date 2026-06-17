@@ -1,4 +1,4 @@
-// ChatGPT RTL Toggle
+// AI Chat RTL Toggle  (ChatGPT + Claude)
 // Adds a button to each assistant response to flip its text direction RTL <-> LTR,
 // plus an optional "Auto RTL" mode that flips Persian/Arabic-dominant replies.
 
@@ -17,13 +17,34 @@
   // Latin letters used as the LTR signal.
   const LTR_RE = /[A-Za-z]/g;
 
+  // Per-site config: how to find assistant messages and the element that holds
+  // the rendered response text.
+  const SITES = [
+    {
+      // ChatGPT
+      match: () =>
+        /(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/.test(location.hostname),
+      selector: '[data-message-author-role="assistant"]',
+      content: (el) =>
+        el.querySelector(".markdown") ||
+        el.querySelector('[class*="markdown"]') ||
+        el,
+    },
+    {
+      // claude.ai — assistant replies use .font-claude-response (current) or
+      // .font-claude-message (older builds); that element holds the markdown.
+      match: () => /(^|\.)claude\.ai$/.test(location.hostname),
+      selector: ".font-claude-response, .font-claude-message",
+      content: (el) => el,
+    },
+  ];
+
+  const SITE = SITES.find((s) => s.match()) || SITES[0];
+  const MSG_SEL = SITE.selector;
+
   // Find the element that actually holds the rendered response text.
   function getContentEl(messageEl) {
-    return (
-      messageEl.querySelector(".markdown") ||
-      messageEl.querySelector('[class*="markdown"]') ||
-      messageEl
-    );
+    return SITE.content(messageEl);
   }
 
   // The prose of a message, excluding code blocks — code is LTR by nature and
@@ -33,14 +54,19 @@
   // (or whether) the element is rendered.
   function proseText(content) {
     const clone = content.cloneNode(true);
-    clone.querySelectorAll("pre, code").forEach((el) => el.remove());
+    // Drop code blocks (LTR by nature) and our own toggle button — on some
+    // sites the button lives inside the content element and its Latin label
+    // would otherwise skew detection.
+    clone
+      .querySelectorAll("pre, code, ." + BTN_CLASS)
+      .forEach((el) => el.remove());
     return clone.textContent || "";
   }
 
   // Decide a direction from text, or null when there's no strong signal.
   function detectDirection(text) {
     const rtl = (text.match(RTL_RE) || []).length;
-    if (rtl === 0) return null; // nothing Persian/Arabic — leave ChatGPT's dir=auto
+    if (rtl === 0) return null; // nothing Persian/Arabic — leave native dir=auto
     const ltr = (text.match(LTR_RE) || []).length;
     return rtl >= ltr ? "rtl" : "ltr";
   }
@@ -150,8 +176,8 @@
   function assistantMessages(root) {
     if (!(root instanceof Element) || !root.matches) return [];
     return [
-      ...(root.matches('[data-message-author-role="assistant"]') ? [root] : []),
-      ...root.querySelectorAll('[data-message-author-role="assistant"]'),
+      ...(root.matches(MSG_SEL) ? [root] : []),
+      ...root.querySelectorAll(MSG_SEL),
     ];
   }
 
@@ -180,22 +206,19 @@
     for (const m of mutations) {
       if (m.type === "characterData") {
         const host = m.target.parentElement
-          ? m.target.parentElement.closest('[data-message-author-role="assistant"]')
+          ? m.target.parentElement.closest(MSG_SEL)
           : null;
         if (host) autoApply(host);
         continue;
       }
       for (const node of m.addedNodes) {
         if (node.nodeType !== 1) continue;
-        if (
-          node.matches('[data-message-author-role="assistant"]') ||
-          node.querySelector('[data-message-author-role="assistant"]')
-        ) {
+        if (node.matches(MSG_SEL) || node.querySelector(MSG_SEL)) {
           scan(node); // a new assistant message
         } else {
           // Content inserted into an existing message (e.g. a code block that
           // rendered after our first pass) — re-evaluate that message.
-          const host = node.closest('[data-message-author-role="assistant"]');
+          const host = node.closest(MSG_SEL);
           if (host) autoApply(host);
         }
       }

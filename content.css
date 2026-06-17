@@ -1,4 +1,4 @@
-/* ChatGPT RTL Toggle button */
+/* AI Chat RTL Toggle button (ChatGPT + Claude) */
 
 .rtl-toggle-btn {
   display: block;
@@ -23,6 +23,8 @@
 
 /* Fade in fully on hover so it stays unobtrusive otherwise. */
 [data-message-author-role="assistant"]:hover .rtl-toggle-btn,
+.font-claude-response:hover .rtl-toggle-btn,
+.font-claude-message:hover .rtl-toggle-btn,
 .rtl-toggle-btn:focus-visible {
   opacity: 0.85;
 }

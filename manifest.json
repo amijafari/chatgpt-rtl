@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ChatGPT RTL Toggle",
-  "version": "1.0.0",
-  "description": "Adds a button to each ChatGPT response to toggle text direction between RTL and LTR.",
+  "name": "AI Chat RTL Toggle",
+  "version": "1.1.0",
+  "description": "Adds a button to each ChatGPT and Claude response to toggle text direction between RTL and LTR, with an optional Auto RTL mode.",
   "icons": {
     "16": "icon.png",
     "48": "icon.png",
@@ -11,12 +11,16 @@
   "action": {
     "default_icon": "icon.png",
     "default_popup": "popup.html",
-    "default_title": "ChatGPT RTL Toggle"
+    "default_title": "AI Chat RTL Toggle"
   },
   "permissions": ["storage"],
   "content_scripts": [
     {
-      "matches": ["https://chatgpt.com/*", "https://chat.openai.com/*"],
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*"
+      ],
       "js": ["content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
