@@ -1,14 +1,24 @@
 // AI Chat RTL Toggle  (ChatGPT + Claude)
 // Adds a button to each assistant response to flip its text direction RTL <-> LTR,
-// plus an optional "Auto RTL" mode that flips Persian/Arabic-dominant replies.
+// plus an optional "Auto RTL" mode that flips Persian/Arabic-dominant text
+// blocks (p, li, …) anywhere on the page, independent of the reply selector.
 
 (function () {
   "use strict";
 
   const BTN_CLASS = "rtl-toggle-btn";
-  const STATE_ATTR = "data-rtl-toggle"; // "rtl" | "ltr" set on the message container
-  const MANUAL_ATTR = "data-rtl-manual"; // "1" once the user clicked the button
-  const AUTO_ATTR = "data-rtl-auto"; // "1" if our auto mode set the direction
+  const STATE_ATTR = "data-rtl-toggle"; // "rtl" | "ltr" set on the message container (manual)
+  const AUTO_ATTR = "data-rtl-auto"; // on a block whose dir we set; value = its original dir
+  // Text blocks the per-block pass (Auto RTL / Vazirmatn) works on.
+  // div[dir="auto"]: ChatGPT's reply containers. Once their Persian blocks carry
+  // dir="rtl", dir=auto resolves from the leftover Latin text and flips the whole
+  // container (cards, tables, mixed headings) to LTR — so decide them from their
+  // whole text too. data-rtl-auto="auto" finds them again to restore dir="auto".
+  const BLOCK_SEL =
+    'p, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, td, th, div[dir="auto"], div[data-rtl-auto="auto"]';
+  // Never touch blocks in code or in the page's input/composer.
+  const SKIP_SEL =
+    'pre, code, textarea, form, [contenteditable]:not([contenteditable="false"])';
 
   let autoEnabled = false;
   let vazirEnabled = false;
@@ -24,29 +34,36 @@
   const LTR_RE = /[A-Za-z]/g;
 
   // Per-site config: how to find assistant messages and the element that holds
-  // the rendered response text.
+  // the rendered response text. `selectors` are candidates, stable ones first;
+  // the first one that matches anything on the page is used (never combined,
+  // so a reply can't match twice through nested elements).
   const SITES = [
     {
       // ChatGPT
       match: () =>
         /(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/.test(location.hostname),
-      selector: '[data-message-author-role="assistant"]',
+      selectors: [
+        "[data-chatgpt-assistant-response]",
+        '[data-message-author-role="assistant"]', // older builds
+      ],
       content: (el) =>
-        el.querySelector(".markdown") ||
-        el.querySelector('[class*="markdown"]') ||
-        el,
+        el.querySelector('[data-markdown-text-style="assistant-message"]') || el,
     },
     {
-      // claude.ai — assistant replies use .font-claude-response (current) or
-      // .font-claude-message (older builds); that element holds the markdown.
+      // claude.ai
       match: () => /(^|\.)claude\.ai$/.test(location.hostname),
-      selector: ".font-claude-response, .font-claude-message",
+      selectors: ['[data-testid="assistant-message"]', ".font-claude-response"],
       content: (el) => el,
     },
   ];
 
   const SITE = SITES.find((s) => s.match()) || SITES[0];
-  const MSG_SEL = SITE.selector;
+  let MSG_SEL = null; // resolved from SITE.selectors; null while nothing matches
+
+  function resolveSelector() {
+    if (!MSG_SEL) MSG_SEL = SITE.selectors.find((s) => document.querySelector(s)) || null;
+    return MSG_SEL;
+  }
 
   // Find the element that actually holds the rendered response text.
   function getContentEl(messageEl) {
@@ -64,7 +81,9 @@
     // sites the button lives inside the content element and its Latin label
     // would otherwise skew detection.
     clone
-      .querySelectorAll("pre, code, ." + BTN_CLASS)
+      .querySelectorAll(
+        'pre, code, .sr-only, [data-testid="message-actions"], button, .' + BTN_CLASS
+      )
       .forEach((el) => el.remove());
     return clone.textContent || "";
   }
@@ -89,8 +108,8 @@
       ".";
   }
 
-  // Code/pre blocks are almost always LTR even inside an RTL message, and a
-  // container `dir="rtl"` would otherwise flip them. Pin each block to the
+  // Code/pre blocks are almost always LTR even inside an RTL message, and the
+  // manual direction would otherwise flip them. Pin each block to the
   // direction of its own content (defaulting to LTR when there's no RTL text).
   function fixCodeBlocks(content) {
     content.querySelectorAll("pre").forEach((pre) => {
@@ -100,61 +119,26 @@
     });
   }
 
-  function clearCodeBlocks(content) {
-    content.querySelectorAll("pre").forEach((pre) => {
-      pre.removeAttribute("dir");
-      pre.style.textAlign = "";
-    });
-  }
-
-  function applyDirection(messageEl, dir, isManual) {
-    const content = getContentEl(messageEl);
-    content.setAttribute("dir", dir);
-    content.style.textAlign = dir === "rtl" ? "right" : "left";
-    fixCodeBlocks(content);
+  // Manual direction. content.css forces it (with !important) on every
+  // descendant except code and the toolbar, so it beats the sites' per-block
+  // dir attributes and our per-block auto dir.
+  function applyDirection(messageEl, dir) {
+    fixCodeBlocks(getContentEl(messageEl));
     messageEl.setAttribute(STATE_ATTR, dir);
-    if (isManual) {
-      messageEl.setAttribute(MANUAL_ATTR, "1");
-      messageEl.removeAttribute(AUTO_ATTR);
-    } else {
-      messageEl.setAttribute(AUTO_ATTR, "1");
-    }
     updateButtonLabel(messageEl, dir);
   }
 
-  // Undo a direction we applied automatically, restoring native dir=auto.
-  function clearAutoDirection(messageEl) {
-    if (messageEl.getAttribute(AUTO_ATTR) !== "1") return;
-    const content = getContentEl(messageEl);
-    content.removeAttribute("dir");
-    content.style.textAlign = "";
-    clearCodeBlocks(content);
-    messageEl.removeAttribute(STATE_ATTR);
-    messageEl.removeAttribute(AUTO_ATTR);
-    updateButtonLabel(messageEl, currentDirection(messageEl));
-    applyFont(messageEl); // direction reverted — re-sync the Persian font
-  }
-
+  // Effective direction: the first real text block decides (the sites set dir
+  // per block, so the container's own direction says nothing).
   function currentDirection(messageEl) {
     const stored = messageEl.getAttribute(STATE_ATTR);
     if (stored) return stored;
     const content = getContentEl(messageEl);
-    const computed = window.getComputedStyle(content).direction;
-    return computed === "rtl" ? "rtl" : "ltr";
-  }
-
-  // Auto mode: flip the message based on its content, unless the user has
-  // manually overridden it.
-  function autoApply(messageEl) {
-    if (!autoEnabled) return;
-    if (messageEl.getAttribute(MANUAL_ATTR) === "1") return;
-    const content = getContentEl(messageEl);
-    const dir = detectDirection(proseText(content));
-    if (!dir) return;
-    // Always apply, even when the container's native dir="auto" already resolves
-    // to `dir`. Otherwise we'd skip fixCodeBlocks and the code blocks (which
-    // ChatGPT hard-codes to LTR) would never get pinned to their real direction.
-    applyDirection(messageEl, dir, false);
+    const block =
+      [...content.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote")].find(
+        (b) => !b.closest(".sr-only")
+      ) || content;
+    return window.getComputedStyle(block).direction === "rtl" ? "rtl" : "ltr";
   }
 
   // Load Vazirmatn from Google Fonts once, on first use.
@@ -182,10 +166,45 @@
     }
   }
 
-  // Per-message upkeep: direction (auto mode) + Persian font.
+  // Per-message upkeep: button label + Persian font.
   function refresh(messageEl) {
-    autoApply(messageEl);
+    updateButtonLabel(messageEl, currentDirection(messageEl));
     applyFont(messageEl);
+  }
+
+  // Per-block Auto RTL / Vazirmatn. Works on any page, reply selector or not.
+  // Our marks: AUTO_ATTR (+ dir="rtl") when Auto RTL set the dir, VAZIR_CLASS
+  // for the font. Both are recomputed here, so turning a setting off undoes them.
+  let seenText = new WeakMap(); // block -> textContent when last processed
+
+  function processBlock(block) {
+    const text = block.textContent;
+    if (seenText.get(block) === text) return; // unchanged since last pass
+    seenText.set(block, text);
+    const rtl =
+      (autoEnabled || vazirEnabled) &&
+      !block.closest(SKIP_SEL) &&
+      detectDirection(proseText(block)) === "rtl";
+    if (rtl && autoEnabled) {
+      if (!block.hasAttribute(AUTO_ATTR)) {
+        block.setAttribute(AUTO_ATTR, block.getAttribute("dir") || "");
+        block.setAttribute("dir", "rtl");
+      }
+    } else if (block.hasAttribute(AUTO_ATTR)) {
+      const orig = block.getAttribute(AUTO_ATTR);
+      if (orig) block.setAttribute("dir", orig);
+      else block.removeAttribute("dir");
+      block.removeAttribute(AUTO_ATTR);
+    }
+    if (rtl && vazirEnabled) ensureFontLink();
+    block.classList.toggle(VAZIR_CLASS, rtl && vazirEnabled);
+  }
+
+  // Full pass: startup and setting changes only.
+  function processAllBlocks() {
+    seenText = new WeakMap(); // settings changed — re-evaluate every block
+    document.body.querySelectorAll(BLOCK_SEL).forEach(processBlock);
+    if (resolveSelector()) scan(document.body); // adds missing buttons, refreshes the rest
   }
 
   function addButton(messageEl) {
@@ -203,17 +222,16 @@
       e.preventDefault();
       e.stopPropagation();
       const next = currentDirection(messageEl) === "rtl" ? "ltr" : "rtl";
-      applyDirection(messageEl, next, true);
+      applyDirection(messageEl, next);
       applyFont(messageEl); // keep the Persian font in sync with the new direction
     });
 
     messageEl.appendChild(btn);
-    updateButtonLabel(messageEl, currentDirection(messageEl));
     refresh(messageEl);
   }
 
   function assistantMessages(root) {
-    if (!(root instanceof Element) || !root.matches) return [];
+    if (!MSG_SEL || !(root instanceof Element)) return [];
     return [
       ...(root.matches(MSG_SEL) ? [root] : []),
       ...root.querySelectorAll(MSG_SEL),
@@ -227,20 +245,19 @@
   // React to the popup toggles in real time.
   function setAuto(enabled) {
     autoEnabled = !!enabled;
-    const all = assistantMessages(document.body);
-    if (autoEnabled) all.forEach(autoApply);
-    else all.forEach(clearAutoDirection);
+    processAllBlocks();
   }
 
   function setVazir(enabled) {
     vazirEnabled = !!enabled;
     if (vazirEnabled) ensureFontLink();
-    assistantMessages(document.body).forEach(applyFont);
+    processAllBlocks();
   }
 
   chrome.storage.sync.get({ autoRtl: false, vazirFont: false }, (cfg) => {
-    setAuto(cfg.autoRtl);
-    setVazir(cfg.vazirFont);
+    autoEnabled = !!cfg.autoRtl;
+    vazirEnabled = !!cfg.vazirFont;
+    processAllBlocks();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;
@@ -248,29 +265,73 @@
     if (changes.vazirFont) setVazir(changes.vazirFont.newValue);
   });
 
+  // Popup health check: does the reply selector still match anything?
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || msg.type !== "rtl-health") return;
+    let textLen = 0;
+    document.body.querySelectorAll("p").forEach((p) => {
+      if (!p.closest(SKIP_SEL)) textLen += p.textContent.trim().length;
+    });
+    sendResponse({
+      site: location.hostname,
+      replies: assistantMessages(document.body).length,
+      hasText: textLen > 200,
+    });
+  });
+
   // Initial pass.
+  resolveSelector();
   scan(document.body);
 
-  // Watch for new / streamed messages (and content changes during streaming).
+  // Watch for new / streamed messages. Mutations only queue the touched nodes;
+  // they're processed once per animation frame.
+  const pending = new Set();
+  let frame = 0;
+
+  function flush() {
+    frame = 0;
+    const blocks = new Set();
+    const hosts = new Set();
+    const blockPass = autoEnabled || vazirEnabled;
+    if (!MSG_SEL && resolveSelector()) scan(document.body); // only while unresolved
+    for (const node of pending) {
+      if (!node.isConnected) continue;
+      if (MSG_SEL) {
+        assistantMessages(node).forEach(addButton); // new replies
+        const host = node.closest(MSG_SEL); // content changed in a reply
+        if (host) hosts.add(host);
+      }
+      if (!blockPass) continue;
+      node.querySelectorAll(BLOCK_SEL).forEach((b) => blocks.add(b));
+      // The node and every block around it (li > p: both texts changed).
+      for (let b = node.closest(BLOCK_SEL); b; b = b.parentElement && b.parentElement.closest(BLOCK_SEL))
+        blocks.add(b);
+    }
+    pending.clear();
+    blocks.forEach((b) => {
+      processBlock(b);
+      const host = MSG_SEL && b.closest(MSG_SEL);
+      if (host) hosts.add(host);
+    });
+    hosts.forEach(refresh);
+  }
+
+  function queue(el) {
+    if (!el || el.closest("." + BTN_CLASS)) return; // our own button
+    pending.add(el);
+    if (!frame) frame = requestAnimationFrame(flush);
+  }
+
+  // Our own changes are attributes/classes (not observed) and the button
+  // (skipped in queue), so they don't feed back into the observer.
   const observer = new MutationObserver(function (mutations) {
     for (const m of mutations) {
       if (m.type === "characterData") {
-        const host = m.target.parentElement
-          ? m.target.parentElement.closest(MSG_SEL)
-          : null;
-        if (host) refresh(host);
+        queue(m.target.parentElement);
         continue;
       }
       for (const node of m.addedNodes) {
-        if (node.nodeType !== 1) continue;
-        if (node.matches(MSG_SEL) || node.querySelector(MSG_SEL)) {
-          scan(node); // a new assistant message
-        } else {
-          // Content inserted into an existing message (e.g. a code block that
-          // rendered after our first pass) — re-evaluate that message.
-          const host = node.closest(MSG_SEL);
-          if (host) refresh(host);
-        }
+        queue(node.nodeType === 1 ? node : node.parentElement);
       }
     }
   });

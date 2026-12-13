@@ -21,10 +21,9 @@
   transition: opacity 0.15s ease, background 0.15s ease;
 }
 
-/* Fade in fully on hover so it stays unobtrusive otherwise. */
-[data-message-author-role="assistant"]:hover .rtl-toggle-btn,
-.font-claude-response:hover .rtl-toggle-btn,
-.font-claude-message:hover .rtl-toggle-btn,
+/* Fade in fully on hover so it stays unobtrusive otherwise. The button is
+   always a direct child of the reply, so this works for any reply selector. */
+:hover > .rtl-toggle-btn,
 .rtl-toggle-btn:focus-visible {
   opacity: 0.85;
 }
@@ -34,14 +33,21 @@
   background: rgba(127, 127, 127, 0.25);
 }
 
-/* Claude indents paragraphs with physical padding (pl-2 pr-8), which doesn't
-   mirror when we set dir="rtl". Swap the two sides for RTL messages so the
-   indent ends up on the correct (right) side. Scoped to Claude's containers so
-   ChatGPT paragraphs are untouched. */
-.font-claude-response[data-rtl-toggle="rtl"] p,
-.font-claude-message[data-rtl-toggle="rtl"] p {
-  padding-left: calc(var(--spacing) * 8) !important;
-  padding-right: calc(var(--spacing) * 2) !important;
+/* Manual direction on a reply. Both sites set dir per block (p, ul, …), so a
+   container dir is ignored: force it on every descendant instead. Code, our
+   button and Claude's toolbar are left out (pre keeps the dir fixCodeBlocks
+   gives it). Removing the attribute brings the site's own direction back. */
+[data-rtl-toggle="rtl"] :not(pre, pre *, code, :has(> pre), .rtl-toggle-btn, [data-testid="message-actions"], [data-testid="message-actions"] *) {
+  direction: rtl !important;
+}
+[data-rtl-toggle="ltr"] :not(pre, pre *, code, :has(> pre), .rtl-toggle-btn, [data-testid="message-actions"], [data-testid="message-actions"] *) {
+  direction: ltr !important;
+}
+/* A code block's scroll area (the pre's parent) must stay LTR, or overflow to
+   the right becomes unreachable; Claude's toolbar must not mirror. */
+[data-rtl-toggle] :has(> pre),
+[data-rtl-toggle] [data-testid="message-actions"] {
+  direction: ltr !important;
 }
 
 /* Vazirmatn for Persian/Arabic-dominant responses (optional setting).
